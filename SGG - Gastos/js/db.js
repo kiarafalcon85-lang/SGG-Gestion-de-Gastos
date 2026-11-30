@@ -3,28 +3,65 @@ let db = null;
 
 const defaultAvatarSvg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%239e2a4b'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.03-1.68 3.37-2.6 5.05-2.6s5.02.92 5.05 2.6C15.8 19.15 14.03 20 12 20z'/></svg>";
 
+function uint8ToBase64(uint8) {
+    let binary = "";
+    const len = uint8.byteLength;
+    for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(uint8[i]);
+    }
+    return btoa(binary);
+}
+
+function base64ToUint8(base64) {
+    const binary = atob(base64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+}
+
 async function leerBinarioOPFS() {
-    if (!navigator.storage || !navigator.storage.getDirectory) {
-        throw new Error("El navegador no soporta OPFS nativo.");
-    }
-    const root = await navigator.storage.getDirectory();
     try {
-        const fileHandle = await root.getFileHandle(SGG_CONFIG.OPFS_DB_FILENAME, { create: false });
-        const file = await fileHandle.getFile();
-        const buffer = await file.arrayBuffer();
-        return new Uint8Array(buffer);
-    } catch (error) {
-        if (error.name === "NotFoundError") return null;
-        throw error;
+        if (navigator.storage && navigator.storage.getDirectory) {
+            const root = await navigator.storage.getDirectory();
+            const fileHandle = await root.getFileHandle(SGG_CONFIG.OPFS_DB_FILENAME, { create: false });
+            const file = await fileHandle.getFile();
+            const buffer = await file.arrayBuffer();
+            if (buffer.byteLength > 0) return new Uint8Array(buffer);
+        }
+    } catch (e) {
+        // Fallback a localStorage si OPFS no está disponible en GitHub Pages
     }
+
+    try {
+        const b64 = localStorage.getItem("sgg_sqlite_backup");
+        if (b64) return base64ToUint8(b64);
+    } catch (e) {
+        console.warn("No se pudo leer respaldo local:", e);
+    }
+    return null;
 }
 
 async function guardarBinarioOPFS(uint8ArrayData) {
-    const root = await navigator.storage.getDirectory();
-    const fileHandle = await root.getFileHandle(SGG_CONFIG.OPFS_DB_FILENAME, { create: true });
-    const writable = await fileHandle.createWritable();
-    await writable.write(uint8ArrayData);
-    await writable.close();
+    try {
+        if (navigator.storage && navigator.storage.getDirectory) {
+            const root = await navigator.storage.getDirectory();
+            const fileHandle = await root.getFileHandle(SGG_CONFIG.OPFS_DB_FILENAME, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(uint8ArrayData);
+            await writable.close();
+        }
+    } catch (e) {
+        // Ignorar fallo de OPFS y guardar en localStorage
+    }
+
+    try {
+        localStorage.setItem("sgg_sqlite_backup", uint8ToBase64(uint8ArrayData));
+    } catch (e) {
+        console.warn("No se pudo guardar respaldo local:", e);
+    }
 }
 
 async function persistirCambiosLocales() {
@@ -228,7 +265,6 @@ async function actualizarMovimientoSQL({ id, tipo_movimiento, monto, fecha, cate
     return await persistirCambiosLocales();
 }
 
-// BORRADO LÓGICO OBLIGATORIO (UPDATE activo = 0)
 async function eliminarMovimientoLogicoSQL(id) {
     const stmt = db.prepare("UPDATE movimientos SET activo = 0 WHERE id = ?");
     stmt.run([id]);
@@ -257,61 +293,3 @@ function obtenerMovimientoPorIdSQL(id) {
     let item = null;
     if (stmt.step()) {
         item = stmt.getAsObject();
-    }
-    stmt.free();
-    return item;
-}
-
-function obtenerEgresosPorCategoriaSQL(emailUsuario) {
-    const stmt = db.prepare(`
-        SELECT categoria, SUM(monto) AS total
-        FROM movimientos
-        WHERE email_usuario = ? AND tipo_movimiento = 'egreso' AND activo = 1
-        GROUP BY categoria
-        ORDER BY total DESC
-    `);
-    stmt.bind([emailUsuario]);
-    const filas = [];
-    while (stmt.step()) {
-        filas.push(stmt.getAsObject());
-    }
-    stmt.free();
-    return filas;
-}
-
-function obtenerComparativaIngresosEgresosSQL(emailUsuario) {
-    const stmt = db.prepare(`
-        SELECT tipo_movimiento, SUM(monto) AS total
-        FROM movimientos
-        WHERE email_usuario = ? AND activo = 1
-        GROUP BY tipo_movimiento
-    `);
-    stmt.bind([emailUsuario]);
-    let ingresos = 0;
-    let egresos = 0;
-    while (stmt.step()) {
-        const row = stmt.getAsObject();
-        if (row.tipo_movimiento === "ingreso") ingresos = row.total || 0;
-        if (row.tipo_movimiento === "egreso") egresos = row.total || 0;
-    }
-    stmt.free();
-    return { ingresos, egresos, balance: ingresos - egresos };
-}
-
-// Helper para auditoría en consola del navegador
-window.sggDebugSQL = function(query) {
-    if (!db) return;
-    const res = db.exec(query);
-    if (res.length === 0) {
-        console.log("Sin filas devueltas.");
-        return [];
-    }
-    const cols = res[0].columns;
-    const rows = res[0].values.map(valRow => {
-        const obj = {};
-        cols.forEach((c, i) => obj[c] = valRow[i]);
-        return obj;
-    });
-    console.table(rows);
-    return rows;
-};
