@@ -4,7 +4,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     const hoyObj = new Date();
     const hoyStr = `${hoyObj.getFullYear()}-${String(hoyObj.getMonth() + 1).padStart(2, "0")}-${String(hoyObj.getDate()).padStart(2, "0")}`;
 
-    // Fecha máxima para tener al menos 14 años cumplidos hoy
     const fechaMax14 = new Date(hoyObj.getFullYear() - 14, hoyObj.getMonth(), hoyObj.getDate());
     const max14Str = `${fechaMax14.getFullYear()}-${String(fechaMax14.getMonth() + 1).padStart(2, "0")}-${String(fechaMax14.getDate()).padStart(2, "0")}`;
 
@@ -21,14 +20,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     function ocultarMensaje() { if (msgBox) msgBox.classList.add("hidden"); }
 
-    // Validación estricta de email: sin espacios, usuario + @ + dominio + extensión (>= 2 letras, ej: .com, .org, .com.ar)
     function esEmailValido(email) {
         if (!email || /\s/.test(email)) return false;
-        const regexEmailEstricto = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$/;
-        return regexEmailEstricto.test(email);
+        return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}$/.test(email);
     }
 
-    // Cálculo exacto de edad en años cumplidos
     function calcularEdadExacta(fechaNacimientoStr) {
         const partes = fechaNacimientoStr.split("-");
         if (partes.length !== 3) return -1;
@@ -36,13 +32,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         const mesNac = parseInt(partes[1], 10) - 1;
         const diaNac = parseInt(partes[2], 10);
         if (isNaN(anioNac) || isNaN(mesNac) || isNaN(diaNac)) return -1;
-
         const hoy = new Date();
         let edad = hoy.getFullYear() - anioNac;
         const difMes = hoy.getMonth() - mesNac;
-        if (difMes < 0 || (difMes === 0 && hoy.getDate() < diaNac)) {
-            edad--;
-        }
+        if (difMes < 0 || (difMes === 0 && hoy.getDate() < diaNac)) edad--;
         return edad;
     }
 
@@ -137,7 +130,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         formRegister.addEventListener("submit", async e => {
             e.preventDefault();
             if (!dbLista) return mostrarMensaje("⚠️ Base de datos no disponible.");
-
             const nombre = document.getElementById("reg-nombre").value.trim();
             const apellido = document.getElementById("reg-apellido").value.trim();
             const nacimiento = document.getElementById("reg-nacimiento").value;
@@ -150,22 +142,16 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (!nombre || !apellido || !nacimiento || !email || !pass || !confirmPass || !pregunta) {
                 return mostrarMensaje("⚠️ Completa todos los campos del registro.");
             }
-
-            // Validación de fecha y edad mínima de 14 años
             const anioNac = parseInt(nacimiento.split("-")[0], 10);
             if (isNaN(anioNac) || anioNac < 1900 || nacimiento > hoyStr) {
                 return mostrarMensaje("⚠️ Ingresa una fecha de nacimiento válida.");
             }
-            const edadUsuario = calcularEdadExacta(nacimiento);
-            if (edadUsuario < 14) {
+            if (calcularEdadExacta(nacimiento) < 14) {
                 return mostrarMensaje("⚠️ Registro rechazado: debes tener al menos 14 años para registrarte.");
             }
-
-            // Validación estricta de email (sin espacios ni errores de dominio)
             if (/\s/.test(emailCrudo.trim()) || !esEmailValido(email)) {
                 return mostrarMensaje("⚠️ Ingresa un correo electrónico válido (ej: usuario@dominio.com o .com.ar, sin espacios).");
             }
-
             if (pass.length < 8 || !/\d/.test(pass) || !/[A-Z]/.test(pass) || !/[a-z]/.test(pass) || !regexSimbolo.test(pass)) {
                 return mostrarMensaje("⚠️ La contraseña requiere 8 caracteres, mayúscula, minúscula, número y símbolo.");
             }
@@ -180,7 +166,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             mostrarVistaAuth("login");
         });
     }
-
     let intentosFallidosLogin = 0;
     let loginBloqueado = false;
     const btnLoginSubmit = formLogin ? formLogin.querySelector('button[type="submit"]') : null;
@@ -282,4 +267,207 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!u) return;
         const nuevoNick = inputNewNickname.value.trim();
         if (!nuevoNick) return mostrarMensaje("⚠️ Ingresa un apodo válido.");
-        const bin = await actualizarPerfilSQL(u.email, "nickname",
+        const bin = await actualizarPerfilSQL(u.email, "nickname", nuevoNick);
+        if (nicknameDisplay) nicknameDisplay.textContent = `${nuevoNick} ♡`;
+        if (modalNickname) modalNickname.classList.add("hidden");
+        await respaldarSQLiteEnNube(u.email, bin);
+    });
+
+    if (btnLogout) btnLogout.addEventListener("click", async () => { await guardarSesionSQL(null); ocultarMensaje(); verificarSesion(); });
+
+    function verificarSesion() {
+        if (!dbLista) return;
+        const u = obtenerUsuarioActivoSQL();
+        if (u && u.email) {
+            authView.classList.add("hidden"); panelView.classList.remove("hidden"); btnLogout.classList.remove("hidden");
+            document.getElementById("user-firstname-display").textContent = u.nombre || "Usuario";
+            document.getElementById("user-lastname-display").textContent = u.apellido || "";
+            if (nicknameDisplay) nicknameDisplay.textContent = `${u.nickname || u.nombre} ♡`;
+            document.getElementById("profile-avatar-img").src = u.avatar_url || defaultAvatarSvg;
+            renderizarDashboard();
+        } else {
+            authView.classList.remove("hidden"); panelView.classList.add("hidden"); btnLogout.classList.add("hidden");
+            mostrarVistaAuth("login");
+        }
+    }
+
+    let archivoComprobanteSeleccionado = null, urlComprobanteEdicion = null;
+    const comprobanteUploadGroup = document.getElementById("comprobante-upload-group");
+    const inputComprobanteFoto = document.getElementById("gasto-comprobante-foto");
+    const comprobantePreviewBox = document.getElementById("comprobante-preview-box");
+    const comprobantePreviewImg = document.getElementById("comprobante-preview-img");
+    const btnQuitarFoto = document.getElementById("btn-quitar-foto");
+
+    function limpiarComprobantePreview() {
+        archivoComprobanteSeleccionado = null; urlComprobanteEdicion = null;
+        if (inputComprobanteFoto) inputComprobanteFoto.value = "";
+        if (comprobantePreviewImg) comprobantePreviewImg.src = "";
+        if (comprobantePreviewBox) comprobantePreviewBox.classList.add("hidden");
+    }
+    document.querySelectorAll('input[name="tiene-comprobante"]').forEach(r => r.addEventListener("change", () => {
+        if (r.value === "si" && r.checked) comprobanteUploadGroup.classList.remove("hidden");
+        else if (r.value === "no" && r.checked) { comprobanteUploadGroup.classList.add("hidden"); limpiarComprobantePreview(); }
+    }));
+    if (inputComprobanteFoto) inputComprobanteFoto.addEventListener("change", e => {
+        const f = e.target.files[0];
+        if (f) { archivoComprobanteSeleccionado = f; comprobantePreviewImg.src = URL.createObjectURL(f); comprobantePreviewBox.classList.remove("hidden"); }
+    });
+    if (btnQuitarFoto) btnQuitarFoto.addEventListener("click", limpiarComprobantePreview);
+
+    const modalComprobante = document.getElementById("modal-comprobante");
+    window.verComprobante = id => {
+        const mov = obtenerMovimientoPorIdSQL(id);
+        if (mov && mov.url_comprobante) { document.getElementById("img-modal-comprobante").src = mov.url_comprobante; modalComprobante.classList.remove("hidden"); }
+    };
+    const btnCloseComprobante = document.getElementById("btn-close-comprobante");
+    if (btnCloseComprobante) btnCloseComprobante.addEventListener("click", () => modalComprobante.classList.add("hidden"));
+
+    let chartDonaCategorias = null, chartBarrasComparativa = null;
+    function obtenerPaletaGrafico() {
+        const isDark = document.body.classList.contains("dark-mode");
+        if (document.body.classList.contains("theme-purple")) return isDark ? ["#ce93d8", "#ba68c8", "#ab47bc", "#9c27b0", "#7b1fa2"] : ["#7b1fa2", "#9c27b0", "#ab47bc", "#ba68c8", "#ce93d8"];
+        if (document.body.classList.contains("theme-blue")) return isDark ? ["#90caf9", "#64b5f6", "#42a5f5", "#2196f3", "#1e88e5"] : ["#1565c0", "#1976d2", "#1e88e5", "#2196f3", "#42a5f5"];
+        if (document.body.classList.contains("theme-mint")) return isDark ? ["#a5d6a7", "#81c784", "#66bb6a", "#4caf50", "#43a047"] : ["#2e7d32", "#388e3c", "#43a047", "#4caf50", "#66bb6a"];
+        if (document.body.classList.contains("theme-bw")) return isDark ? ["#ffffff", "#d4d4d4", "#a3a3a3", "#737373", "#525252"] : ["#212121", "#424242", "#616161", "#757575", "#9e9e9e"];
+        return isDark ? ["#f48fb1", "#f06292", "#ec407a", "#e91e63", "#d81b60"] : ["#c2185b", "#d81b60", "#e91e63", "#ec407a", "#f06292"];
+    }
+
+    function renderizarGrafico() {
+        if (!dbLista) return;
+        const u = obtenerUsuarioActivoSQL();
+        if (!u || typeof Chart === "undefined") return;
+        const textColor = getComputedStyle(document.body).getPropertyValue("--text-primary").trim() || "#801336";
+        const colores = obtenerPaletaGrafico();
+
+        const canvasCat = document.getElementById("gastos-chart");
+        const emptyMsg = document.getElementById("chart-empty-msg");
+        const datosCat = obtenerEgresosPorCategoriaSQL(u.email);
+        if (chartDonaCategorias) { chartDonaCategorias.destroy(); chartDonaCategorias = null; }
+        if (datosCat.length === 0) {
+            canvasCat.parentElement.classList.add("hidden"); emptyMsg.classList.remove("hidden");
+        } else {
+            canvasCat.parentElement.classList.remove("hidden"); emptyMsg.classList.add("hidden");
+            chartDonaCategorias = new Chart(canvasCat, {
+                type: "doughnut",
+                data: { labels: datosCat.map(d => d.categoria), datasets: [{ data: datosCat.map(d => d.total), backgroundColor: colores, borderWidth: 2 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { color: textColor } } } }
+            });
+        }
+
+        const canvasComp = document.getElementById("comparativa-chart");
+        const emptyComp = document.getElementById("comparativa-empty-msg");
+        const { ingresos, egresos } = obtenerComparativaIngresosEgresosSQL(u.email);
+        if (chartBarrasComparativa) { chartBarrasComparativa.destroy(); chartBarrasComparativa = null; }
+        if (ingresos === 0 && egresos === 0) {
+            canvasComp.parentElement.classList.add("hidden"); emptyComp.classList.remove("hidden");
+        } else {
+            canvasComp.parentElement.classList.remove("hidden"); emptyComp.classList.add("hidden");
+            chartBarrasComparativa = new Chart(canvasComp, {
+                type: "bar",
+                data: { labels: ["Ingresos", "Egresos"], datasets: [{ label: "Total ($)", data: [ingresos, egresos], backgroundColor: [colores[2] || "#81c784", colores[0] || "#c2185b"], borderRadius: 12 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: textColor } }, y: { beginAtZero: true, ticks: { color: textColor } } } }
+            });
+        }
+    }
+
+    const formGastos = document.getElementById("form-gastos");
+    const listaGastos = document.getElementById("lista-gastos");
+    const totalMontoDisplay = document.getElementById("total-monto");
+    const formTitle = document.getElementById("form-title");
+    const btnGuardar = document.getElementById("btn-guardar");
+    const btnCancelar = document.getElementById("btn-cancelar");
+
+    function renderizarDashboard() {
+        const u = obtenerUsuarioActivoSQL();
+        if (!u || !listaGastos) return;
+        listaGastos.innerHTML = "";
+        obtenerMovimientosActivosSQL(u.email).forEach(item => {
+            const esIng = item.tipo_movimiento === "ingreso";
+            const compHtml = item.url_comprobante ? `<button type="button" class="btn-ver-comprobante" onclick="verComprobante(${item.id})">Ver Foto 🧾</button>` : `<span class="sin-comprobante-tag">No</span>`;
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${item.fecha}</td><td>${esIng ? "Ingreso" : "Egreso"}</td><td>${item.categoria}</td><td>${item.descripcion}</td><td>${esIng ? "+" : "-"}$${parseFloat(item.monto).toFixed(2)}</td><td class="text-center">${compHtml}</td><td class="text-center"><div class="action-btns"><button type="button" class="btn-edit" onclick="prepararEdicion(${item.id})">Editar ✏️</button><button type="button" class="btn-delete" onclick="eliminarGasto(${item.id})">Eliminar 🎀</button></div></td>`;
+            listaGastos.appendChild(tr);
+        });
+        const { balance } = obtenerComparativaIngresosEgresosSQL(u.email);
+        if (totalMontoDisplay) totalMontoDisplay.textContent = `${balance < 0 ? "-" : ""}$${Math.abs(balance).toFixed(2)}`;
+        renderizarGrafico();
+    }
+
+    function resetearFormulario() {
+        if (!formGastos) return;
+        formGastos.reset(); document.getElementById("gasto-id").value = ""; limpiarComprobantePreview(); comprobanteUploadGroup.classList.add("hidden");
+        if (formTitle) formTitle.textContent = "Registrar Nuevo Movimiento 🎀";
+        if (btnGuardar) btnGuardar.textContent = "Guardar Movimiento 🎀";
+        if (btnCancelar) btnCancelar.classList.add("hidden");
+    }
+    if (btnCancelar) btnCancelar.addEventListener("click", resetearFormulario);
+
+    window.prepararEdicion = id => {
+        const mov = obtenerMovimientoPorIdSQL(id);
+        if (!mov) return;
+        document.getElementById("gasto-id").value = mov.id;
+        document.querySelector(`input[name="tipo-movimiento"][value="${mov.tipo_movimiento}"]`).checked = true;
+        document.getElementById("gasto-monto").value = mov.monto;
+        document.getElementById("gasto-fecha").value = mov.fecha;
+        document.getElementById("gasto-categoria").value = mov.categoria;
+        document.getElementById("gasto-descripcion").value = mov.descripcion;
+        if (mov.url_comprobante) {
+            document.querySelector('input[name="tiene-comprobante"][value="si"]').checked = true;
+            comprobanteUploadGroup.classList.remove("hidden"); urlComprobanteEdicion = mov.url_comprobante; archivoComprobanteSeleccionado = null;
+            comprobantePreviewImg.src = mov.url_comprobante; comprobantePreviewBox.classList.remove("hidden");
+        } else {
+            document.querySelector('input[name="tiene-comprobante"][value="no"]').checked = true;
+            comprobanteUploadGroup.classList.add("hidden"); limpiarComprobantePreview();
+        }
+        if (formTitle) formTitle.textContent = "Editar Movimiento ✏️";
+        if (btnGuardar) btnGuardar.textContent = "Actualizar Movimiento 🎀";
+        if (btnCancelar) btnCancelar.classList.remove("hidden");
+        formGastos.scrollIntoView({ behavior: "smooth" });
+    };
+
+    window.eliminarGasto = async id => {
+        const u = obtenerUsuarioActivoSQL();
+        if (!u) return;
+        const bin = await eliminarMovimientoLogicoSQL(id);
+        renderizarDashboard();
+        await respaldarSQLiteEnNube(u.email, bin);
+    };
+
+    if (formGastos) {
+        formGastos.addEventListener("submit", async e => {
+            e.preventDefault();
+            const u = obtenerUsuarioActivoSQL();
+            if (!u) return;
+            const idGasto = document.getElementById("gasto-id").value;
+            const tipoMovimiento = (document.querySelector('input[name="tipo-movimiento"]:checked') || {}).value || "egreso";
+            const monto = parseFloat(document.getElementById("gasto-monto").value);
+            const fechaStr = document.getElementById("gasto-fecha").value;
+            const categoria = document.getElementById("gasto-categoria").value;
+            const descripcion = document.getElementById("gasto-descripcion").value.trim();
+            const tieneComprobante = (document.querySelector('input[name="tiene-comprobante"]:checked') || {}).value || "no";
+
+            if (!monto || monto <= 0 || isNaN(monto)) return mostrarMensaje("⚠️ El monto debe ser mayor a $0.");
+            if (!fechaStr) return mostrarMensaje("⚠️ Selecciona una fecha.");
+            const anioGasto = parseInt(fechaStr.split("-")[0], 10);
+            if (isNaN(anioGasto) || anioGasto < 1900 || fechaStr > hoyStr) return mostrarMensaje("⚠️ Fecha inválida.");
+            if (!categoria) return mostrarMensaje("⚠️ Selecciona una categoría.");
+            if (!descripcion) return mostrarMensaje("⚠️ Ingresa una descripción.");
+
+            let urlFinalComprobante = null, huboErrorApi = false;
+            if (tieneComprobante === "si") {
+                if (archivoComprobanteSeleccionado) { try { urlFinalComprobante = await subirComprobanteAPI(archivoComprobanteSeleccionado); } catch (err) { huboErrorApi = true; } }
+                else if (urlComprobanteEdicion) urlFinalComprobante = urlComprobanteEdicion;
+            }
+            const binActualizado = idGasto
+                ? await actualizarMovimientoSQL({ id: parseInt(idGasto, 10), tipo_movimiento: tipoMovimiento, monto, fecha: fechaStr, categoria, descripcion, url_comprobante: urlFinalComprobante })
+                : await insertarMovimientoSQL({ email_usuario: u.email, tipo_movimiento: tipoMovimiento, monto, fecha: fechaStr, categoria, descripcion, url_comprobante: urlFinalComprobante });
+
+            resetearFormulario();
+            renderizarDashboard();
+            mostrarMensaje(huboErrorApi ? "⚠️ Guardado localmente, error al subir foto." : (idGasto ? "¡Movimiento actualizado! 🎀" : "¡Movimiento guardado! 🎀"), huboErrorApi ? "error" : "success");
+            if (binActualizado) await respaldarSQLiteEnNube(u.email, binActualizado);
+        });
+    }
+    verificarSesion();
+});
+// FIN GASTOS.JS
