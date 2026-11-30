@@ -39,25 +39,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         return regex.test(email);
     }
 
-    // PALETA PASTEL
-    const colorBtns = document.querySelectorAll(".color-btn");
-    const temaGuardado = localStorage.getItem("sgg_color_theme");
-    if (temaGuardado && temaGuardado !== "pink") {
-        document.body.classList.add(`theme-${temaGuardado}`);
-    }
-
-    colorBtns.forEach(btn => {
-        btn.addEventListener("click", () => {
-            const selectedTheme = btn.getAttribute("data-color");
-            document.body.classList.remove("theme-purple", "theme-blue", "theme-mint", "theme-bw");
-            if (selectedTheme !== "pink") {
-                document.body.classList.add(`theme-${selectedTheme}`);
-            }
-            localStorage.setItem("sgg_color_theme", selectedTheme);
-            renderizarGrafico();
-        });
-    });
-
     // MODO OSCURO / CLARO
     const themeBtn = document.getElementById("theme-toggle");
     const savedTheme = localStorage.getItem("sgg_theme") || "light";
@@ -78,9 +59,28 @@ document.addEventListener("DOMContentLoaded", async () => {
                 localStorage.setItem("sgg_theme", "light");
                 themeBtn.textContent = "🌙 Modo Oscuro";
             }
-            renderizarGrafico();
+            if (typeof renderizarGrafico === "function") renderizarGrafico();
         });
     }
+
+    // PALETA PASTEL
+    const colorBtns = document.querySelectorAll(".color-btn");
+    const temaGuardado = localStorage.getItem("sgg_color_theme");
+    if (temaGuardado && temaGuardado !== "pink") {
+        document.body.classList.add(`theme-${temaGuardado}`);
+    }
+
+    colorBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+            const selectedTheme = btn.getAttribute("data-color");
+            document.body.classList.remove("theme-purple", "theme-blue", "theme-mint", "theme-bw");
+            if (selectedTheme !== "pink") {
+                document.body.classList.add(`theme-${selectedTheme}`);
+            }
+            localStorage.setItem("sgg_color_theme", selectedTheme);
+            if (typeof renderizarGrafico === "function") renderizarGrafico();
+        });
+    });
 
     // VER / OCULTAR CONTRASEÑA
     document.querySelectorAll(".btn-toggle-pass").forEach(btn => {
@@ -97,34 +97,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
     });
-
-    // VALIDACIÓN DINÁMICA DE CONTRASEÑA CON CORAZONES (Mínimo 8 caracteres + 1 símbolo)
-    const regPassInput = document.getElementById("reg-password");
-    const regexSimbolo = /[^a-zA-Z0-9\s]/;
-
-    if (regPassInput) {
-        regPassInput.addEventListener("input", () => {
-            const val = regPassInput.value;
-            actualizarRequisito("req-length", val.length >= 8);
-            actualizarRequisito("req-number", /\d/.test(val));
-            actualizarRequisito("req-upper", /[A-Z]/.test(val));
-            actualizarRequisito("req-lower", /[a-z]/.test(val));
-            actualizarRequisito("req-symbol", regexSimbolo.test(val));
-        });
-    }
-
-    function actualizarRequisito(id, esValido) {
-        const item = document.getElementById(id);
-        if (!item) return;
-        const icon = item.querySelector(".heart-icon");
-        if (esValido) {
-            item.classList.add("valid");
-            if (icon) icon.textContent = "♥";
-        } else {
-            item.classList.remove("valid");
-            if (icon) icon.textContent = "♡";
-        }
-    }
 
     // NAVEGACIÓN AUTH
     const authView = document.getElementById("auth-view");
@@ -154,6 +126,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (goToRecover) goToRecover.addEventListener("click", (e) => { e.preventDefault(); mostrarVistaAuth("recover"); });
     if (goToLoginFromRec) goToLoginFromRec.addEventListener("click", (e) => { e.preventDefault(); mostrarVistaAuth("login"); });
 
+    // VALIDACIÓN DINÁMICA DE CONTRASEÑA CON CORAZONES (Mínimo 8 caracteres + 1 símbolo)
+    const regPassInput = document.getElementById("reg-password");
+    const regexSimbolo = /[^a-zA-Z0-9\s]/;
+
+    if (regPassInput) {
+        regPassInput.addEventListener("input", () => {
+            const val = regPassInput.value;
+            actualizarRequisito("req-length", val.length >= 8);
+            actualizarRequisito("req-number", /\d/.test(val));
+            actualizarRequisito("req-upper", /[A-Z]/.test(val));
+            actualizarRequisito("req-lower", /[a-z]/.test(val));
+            actualizarRequisito("req-symbol", regexSimbolo.test(val));
+        });
+    }
+
+    function actualizarRequisito(id, esValido) {
+        const item = document.getElementById(id);
+        if (!item) return;
+        const icon = item.querySelector(".heart-icon");
+        if (esValido) {
+            item.classList.add("valid");
+            if (icon) icon.textContent = "♥";
+        } else {
+            item.classList.remove("valid");
+            if (icon) icon.textContent = "♡";
+        }
+    }
+
     // INICIALIZAR SQLITE WEBASSEMBLY + OPFS
     let dbLista = false;
     try {
@@ -164,34 +164,34 @@ document.addEventListener("DOMContentLoaded", async () => {
         mostrarMensaje("⚠️ Abre el proyecto con Live Server para habilitar SQLite y OPFS.");
     }
 
-    // AVATAR Y APODO EN SQLITE
-    const inputAvatar = document.getElementById("input-avatar");
-    if (inputAvatar) {
-        inputAvatar.addEventListener("change", async (e) => {
-            const usuarioActivo = obtenerUsuarioActivoSQL();
-            if (!usuarioActivo) return;
-            const file = e.target.files[0];
-            if (!file) return;
-
-            const avatarImg = document.getElementById("profile-avatar-img");
-            if (avatarImg) avatarImg.src = URL.createObjectURL(file);
-
-            try {
-                const urlAvatar = await subirComprobanteAPI(file);
-                const bin = await actualizarPerfilSQL(usuarioActivo.email, "avatar_url", urlAvatar);
-                if (avatarImg) avatarImg.src = urlAvatar;
-                await respaldarSQLiteEnNube(usuarioActivo.email, bin);
-            } catch (err) {
-                console.warn("Avatar mostrado en sesión actual (API externa no disponible).");
+    // REGISTRO (Mínimo 8 caracteres + 1 símbolo)
+    if (formRegister) {
+        formRegister.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (!dbLista) {
+                mostrarMensaje("⚠️ Base de datos no disponible en este entorno.");
+                return;
             }
-        });
-    }
 
-    const btnEditNickname = document.getElementById("btn-edit-nickname");
-    const nicknameDisplay = document.getElementById("user-nickname-display");
-    const modalNickname = document.getElementById("modal-nickname");
-    const inputNewNickname = document.getElementById("input-new-nickname");
-    const btnSaveNickname = document.getElementById("btn-save-nickname");
-    const btnCancelNickname = document.getElementById("btn-cancel-nickname");
+            const nombre = document.getElementById("reg-nombre").value.trim();
+            const apellido = document.getElementById("reg-apellido").value.trim();
+            const nacimiento = document.getElementById("reg-nacimiento").value;
+            const email = document.getElementById("reg-email").value.trim().toLowerCase();
+            const pass = document.getElementById("reg-password").value.trim();
+            const confirmPass = document.getElementById("reg-confirm-password").value.trim();
+            const pregunta = document.getElementById("reg-pregunta").value.trim();
 
-    if (btnEditNickname) {
+            if (!nombre || !apellido || !nacimiento || !email || !pass || !confirmPass || !pregunta) {
+                mostrarMensaje("⚠️ Por favor completa todos los campos del registro.");
+                return;
+            }
+            const anioNac = parseInt(nacimiento.split("-")[0], 10);
+            if (isNaN(anioNac) || anioNac < 1900 || nacimiento > hoyStr) {
+                mostrarMensaje("⚠️ Ingrese una fecha de nacimiento válida (entre 1900 y hoy).");
+                return;
+            }
+            if (!esEmailValido(email)) {
+                mostrarMensaje("⚠️ Ingrese un correo electrónico válido.");
+                return;
+            }
+            if (pass.length < 8 || !/\d/.test(pass) || !/[A-Z]/.test(pass) || !/[a-z]/.test(pass) || !regexSimbolo.test
