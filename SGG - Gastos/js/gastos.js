@@ -107,15 +107,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     });
 
-    // VALIDACIÓN DINÁMICA DE CONTRASEÑA CON CORAZONES
+    // VALIDACIÓN DINÁMICA DE CONTRASEÑA CON CORAZONES (Mín. 8 caracteres + 1 símbolo)
     const regPassInput = document.getElementById("reg-password");
+    const regexSimbolo = /[^a-zA-Z0-9\s]/;
+
     if (regPassInput) {
         regPassInput.addEventListener("input", () => {
             const val = regPassInput.value;
-            actualizarRequisito("req-length", val.length >= 6);
+            actualizarRequisito("req-length", val.length >= 8);
             actualizarRequisito("req-number", /\d/.test(val));
             actualizarRequisito("req-upper", /[A-Z]/.test(val));
             actualizarRequisito("req-lower", /[a-z]/.test(val));
+            actualizarRequisito("req-symbol", regexSimbolo.test(val));
         });
     }
 
@@ -221,7 +224,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (goToRecover) goToRecover.addEventListener("click", (e) => { e.preventDefault(); mostrarVistaAuth("recover"); });
     if (goToLoginFromRec) goToLoginFromRec.addEventListener("click", (e) => { e.preventDefault(); mostrarVistaAuth("login"); });
 
-    // REGISTRO
+    // REGISTRO (Contraseña mínimo 8 caracteres + al menos 1 símbolo)
     if (formRegister) {
         formRegister.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -246,8 +249,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 mostrarMensaje("⚠️ Ingrese un correo electrónico válido.");
                 return;
             }
-            if (pass.length < 6 || !/\d/.test(pass) || !/[A-Z]/.test(pass) || !/[a-z]/.test(pass)) {
-                mostrarMensaje("⚠️ La contraseña debe cumplir todos los requisitos.");
+            if (pass.length < 8 || !/\d/.test(pass) || !/[A-Z]/.test(pass) || !/[a-z]/.test(pass) || !regexSimbolo.test(pass)) {
+                mostrarMensaje("⚠️ La contraseña debe tener al menos 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 símbolo.");
                 return;
             }
             if (pass !== confirmPass) {
@@ -264,14 +267,21 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             mostrarMensaje("¡Cuenta registrada con éxito! 🎀 Inicia sesión.", "success");
             formRegister.reset();
+            ["req-length", "req-number", "req-upper", "req-lower", "req-symbol"].forEach(id => actualizarRequisito(id, false));
             mostrarVistaAuth("login");
         });
     }
 
-    // LOGIN (Con descarga Offline-First desde BaaS si es un navegador nuevo)
+    // LOGIN (Con descarga Offline-First desde BaaS y bloqueo defensivo de 30s tras 3 fallos consecutivos)
+    let intentosFallidosLogin = 0;
+    let loginBloqueado = false;
+    const btnLoginSubmit = document.getElementById("btn-login-submit");
+
     if (formLogin) {
         formLogin.addEventListener("submit", async (e) => {
             e.preventDefault();
+            if (loginBloqueado) return;
+
             const email = document.getElementById("login-email").value.trim().toLowerCase();
             const pass = document.getElementById("login-password").value.trim();
 
@@ -287,12 +297,35 @@ document.addEventListener("DOMContentLoaded", async () => {
             const userValido = buscarUsuarioPorCredencialesSQL(email, pass);
 
             if (userValido) {
+                intentosFallidosLogin = 0;
                 await guardarSesionSQL(userValido.email);
                 formLogin.reset();
                 ocultarMensaje();
                 verificarSesion();
             } else {
-                mostrarMensaje("⚠️ Credenciales incorrectas.");
+                intentosFallidosLogin++;
+
+                if (intentosFallidosLogin >= 3) {
+                    loginBloqueado = true;
+                    if (btnLoginSubmit) {
+                        btnLoginSubmit.disabled = true;
+                        btnLoginSubmit.textContent = "BLOQUEADO (30s) 🔒";
+                    }
+                    mostrarMensaje("🔒 Demasiados intentos fallidos. Ingreso bloqueado por 30 segundos.");
+
+                    setTimeout(() => {
+                        intentosFallidosLogin = 0;
+                        loginBloqueado = false;
+                        if (btnLoginSubmit) {
+                            btnLoginSubmit.disabled = false;
+                            btnLoginSubmit.textContent = "INGRESAR 🎀";
+                        }
+                        ocultarMensaje();
+                    }, 30000);
+                } else {
+                    const restantes = 3 - intentosFallidosLogin;
+                    mostrarMensaje(`⚠️ Credenciales incorrectas. Te quedan ${restantes} intento(s).`);
+                }
             }
         });
     }
@@ -334,6 +367,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             verificarSesion();
         });
     }
+
+    const defaultAvatarSvg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%239e2a4b'><path d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-3.8-.85-5.05-2.2.03-1.68 3.37-2.6 5.05-2.6s5.02.92 5.05 2.6C15.8 19.15 14.03 20 12 20z'/></svg>";
 
     function verificarSesion() {
         const usuarioActivo = obtenerUsuarioActivoSQL();
@@ -733,7 +768,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 });
             } else {
                 binActualizado = await insertarMovimientoSQL({
-                    email_usuario: usuarioActivo.email,
+                    email: usuarioActivo.email,
                     tipo_movimiento: tipoMovimiento,
                     monto,
                     fecha: fechaStr,
@@ -747,12 +782,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             renderizarDashboard();
 
             if (huboErrorApi) {
-                mostrarMensaje("⚠️ No se pudo subir la imagen, pero el movimiento se guardó sin comprobante (NULL).");
+                mostrarMensaje("⚠️ Movimiento guardado localmente, pero no se pudo subir la imagen del comprobante.");
             } else {
-                mostrarMensaje("¡Movimiento guardado con éxito! 🎀", "success");
+                mostrarMensaje(idGasto ? "¡Movimiento actualizado con éxito! 🎀" : "¡Movimiento guardado con éxito! 🎀", "success");
             }
 
-            await respaldarSQLiteEnNube(usuarioActivo.email, binActualizado);
+            if (binActualizado) {
+                await respaldarSQLiteEnNube(usuarioActivo.email, binActualizado);
+            }
         });
     }
 
